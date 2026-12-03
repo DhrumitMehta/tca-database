@@ -1791,6 +1791,26 @@ function buildFilterOptionsFromReference() {
 }
 
 // ─── FILTER HELPERS ────────────────────────────────────────
+const normSeries = s => (s ?? '').toString().trim().toLowerCase().replace(/\s+/g, ' ');
+
+let matchSeriesMap = {};
+let _matchSeriesKey = '';
+
+function buildMatchSeriesMap() {
+  const key = `${rawDataCache.batting?.length || 0}-${rawDataCache.bowling?.length || 0}`;
+  if (key === _matchSeriesKey) return;
+  _matchSeriesKey = key;
+  matchSeriesMap = {};
+  [rawDataCache.batting, rawDataCache.bowling].forEach(rows => {
+    (rows || []).forEach(r => {
+      const mid = String(r.match_id);
+      if (!matchSeriesMap[mid] && r.event_name && r.event_name.trim()) {
+        matchSeriesMap[mid] = r.event_name.trim();
+      }
+    });
+  });
+}
+
 function buildValidSets() {
   const dateFrom = document.getElementById('filterDateFrom').value;
   const dateTo   = document.getElementById('filterDateTo').value;
@@ -1803,15 +1823,15 @@ function buildValidSets() {
   const hasSeriesFilter = selCategories.size > 0 || selBallTypes.size > 0 || selFormats.size > 0 || selTournaments.size > 0;
   const hasMatchFilter  = dateFrom || dateTo || selVenues.size > 0;
 
-  let validSeriesNames = null;
+  let validSeriesNorm = null;
   if (hasSeriesFilter) {
-    validSeriesNames = new Set();
+    validSeriesNorm = new Set();
     Object.entries(seriesInfoMap).forEach(([name, info]) => {
       if (selTournaments.size > 0 && !selTournaments.has(name)) return;
       if (selCategories.size > 0 && !selCategories.has(info.category)) return;
       if (selBallTypes.size > 0 && !selBallTypes.has(info.ball_type)) return;
       if (selFormats.size > 0 && !selFormats.has(info.format_label)) return;
-      validSeriesNames.add(name);
+      validSeriesNorm.add(normSeries(name));
     });
   }
 
@@ -1825,17 +1845,22 @@ function buildValidSets() {
       validMatchIds.add(matchId);
     });
   }
-
-  return { validMatchIds, validSeriesNames };
+  return { validMatchIds, validSeriesNorm };
 }
 
 function applyFilters(tab) {
   const raw = rawDataCache[tab];
   if (!raw) return;
-  const { validMatchIds, validSeriesNames } = buildValidSets();
+  buildMatchSeriesMap();
+  const { validMatchIds, validSeriesNorm } = buildValidSets();
+
   allData[tab] = raw.filter(r => {
-    if (validMatchIds    && !validMatchIds.has(String(r.match_id))) return false;
-    if (validSeriesNames && !validSeriesNames.has(r.event_name))    return false;
+    const mid = String(r.match_id);
+    if (validMatchIds && !validMatchIds.has(mid)) return false;
+    if (validSeriesNorm) {
+      const name = matchSeriesMap[mid] || r.event_name || '';
+      if (!validSeriesNorm.has(normSeries(name))) return false;
+    }
     return true;
   });
 }
